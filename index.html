@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trò chơi: Trách Nhiệm Xã Hội Học Sinh</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes blink {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.1); color: #fbbf24; }
+        }
+        .found-blink {
+            animation: blink 0.8s infinite;
+            font-weight: bold;
+        }
+        .cell {
+            user-select: none;
+            transition: all 0.2s;
+        }
+        .cell.selected {
+            background-color: #3b82f6;
+            color: white;
+        }
+        .cell.found {
+            background-color: #10b981;
+            color: white;
+        }
+        .word-item.found-text {
+            text-decoration: line-through;
+            color: #9ca3af;
+        }
+        #grid-container {
+            touch-action: none;
+        }
+    </style>
+</head>
+<body class="bg-blue-50 min-h-screen font-sans">
+    <div class="max-w-4xl mx-auto p-4 flex flex-col items-center">
+        <!-- Header -->
+        <header class="text-center mb-6">
+            <h1 class="text-2xl md:text-3xl font-bold text-blue-800 mb-2">TRÁCH NHIỆM XÃ HỘI CỦA HỌC SINH</h1>
+            <p class="text-gray-600 italic">Tìm các cụm từ ý nghĩa về hoạt động cộng đồng</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 w-full">
+            <!-- Word List -->
+            <div class="bg-white p-4 rounded-xl shadow-md border-t-4 border-blue-500 order-2 md:order-1">
+                <h2 class="font-bold text-lg mb-4 text-blue-700">Danh sách từ cần tìm:</h2>
+                <ul id="word-list" class="grid grid-cols-2 md:grid-cols-1 gap-2">
+                    <!-- Words will be injected here -->
+                </ul>
+                <div id="game-status" class="mt-6 p-3 bg-blue-100 rounded-lg text-center font-bold text-blue-800 hidden">
+                    CHÚC MỪNG! BẠN ĐÃ HOÀN THÀNH!
+                </div>
+            </div>
+
+            <!-- Game Board -->
+            <div class="md:col-span-2 order-1 md:order-2">
+                <div id="grid-container" class="bg-white p-2 rounded-xl shadow-lg grid gap-1 border-4 border-white" style="grid-template-columns: repeat(12, minmax(0, 1fr));">
+                    <!-- Grid cells will be injected here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer Info -->
+        <footer class="mt-8 text-center text-gray-500 text-sm">
+            <p>Kéo chuột hoặc vuốt để chọn từ. Chúc các em học tập tốt!</p>
+        </footer>
+    </div>
+
+    <script>
+        const WORDS = [
+            'TINHNGUYEN', 'TRONGCAY', 'QUYENGOP', 'NHANAI', 
+            'DONRAC', 'CHIASE', 'KETNOI', 'TRACHNHIEM', 
+            'HOATDONG', 'CONGDONG'
+        ];
+        
+        const WORD_LABELS = {
+            'TINHNGUYEN': 'Tình nguyện',
+            'TRONGCAY': 'Trồng cây',
+            'QUYENGOP': 'Quyên góp',
+            'NHANAI': 'Nhân ái',
+            'DONRAC': 'Dọn rác',
+            'CHIASE': 'Chia sẻ',
+            'KETNOI': 'Kết nối',
+            'TRACHNHIEM': 'Trách nhiệm',
+            'HOATDONG': 'Hoạt động',
+            'CONGDONG': 'Cộng đồng'
+        };
+
+        const GRID_SIZE = 12;
+        let grid = [];
+        let foundWords = [];
+        let isSelecting = false;
+        let selectionStart = null;
+        let selectionEnd = null;
+        let selectedCells = [];
+
+        // Audio Context for beep sounds
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSuccessSound() {
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
+            oscillator.frequency.exponentialRampToValueAtTime(1046.50, audioCtx.currentTime + 0.1); // C6
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+            oscillator.start();
+            oscillator.stop(audioCtx.currentTime + 0.3);
+        }
+
+        function initGame() {
+            // 1. Initialize empty grid
+            grid = Array(GRID_SIZE).fill().map(() => Array(GRID_SIZE).fill(''));
+
+            // 2. Place words
+            WORDS.forEach(word => {
+                let placed = false;
+                while (!placed) {
+                    const direction = Math.floor(Math.random() * 3); // 0: H, 1: V, 2: D
+                    const row = Math.floor(Math.random() * GRID_SIZE);
+                    const col = Math.floor(Math.random() * GRID_SIZE);
+                    
+                    if (canPlaceWord(word, row, col, direction)) {
+                        placeWord(word, row, col, direction);
+                        placed = true;
+                    }
+                }
+            });
+
+            // 3. Fill random letters
+            const alphabet = "AÀẢÃÁẠĂẰẲẴẮẶÂẦẨẪẤẬBCDĐEÈẺẼÉẸÊỀỂỄẾỆGHIÌỈĨÍỊKLMNOÒỎÕÓỌÔỒỔỖỐỘƠỜỞỠỚỢPQRSTUÙỦŨÚỤƯỪỬỮỨỰVXYỲỶỸÝỴ";
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    if (grid[r][c] === '') {
+                        grid[r][c] = alphabet[Math.floor(Math.random() * alphabet.length)];
+                    }
+                }
+            }
+
+            renderGrid();
+            renderWordList();
+        }
+
+        function canPlaceWord(word, row, col, dir) {
+            let dr = 0, dc = 0;
+            if (dir === 0) dc = 1;      // Horizontal
+            else if (dir === 1) dr = 1; // Vertical
+            else if (dir === 2) { dr = 1; dc = 1; } // Diagonal
+
+            if (row + dr * word.length > GRID_SIZE || col + dc * word.length > GRID_SIZE) return false;
+
+            for (let i = 0; i < word.length; i++) {
+                const char = grid[row + dr * i][col + dc * i];
+                if (char !== '' && char !== word[i]) return false;
+            }
+            return true;
+        }
+
+        function placeWord(word, row, col, dir) {
+            let dr = 0, dc = 0;
+            if (dir === 0) dc = 1;
+            else if (dir === 1) dr = 1;
+            else if (dir === 2) { dr = 1; dc = 1; }
+
+            for (let i = 0; i < word.length; i++) {
+                grid[row + dr * i][col + dc * i] = word[i];
+            }
+        }
+
+        function renderGrid() {
+            const container = document.getElementById('grid-container');
+            container.innerHTML = '';
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell aspect-square flex items-center justify-center text-sm md:text-lg font-bold border border-gray-100 rounded cursor-pointer bg-blue-50 hover:bg-blue-100';
+                    cell.innerText = grid[r][c];
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+                    
+                    cell.addEventListener('mousedown', () => startSelection(r, c));
+                    cell.addEventListener('mouseover', () => updateSelection(r, c));
+                    cell.addEventListener('mouseup', endSelection);
+                    
+                    // Touch events
+                    cell.addEventListener('touchstart', (e) => {
+                        e.preventDefault();
+                        startSelection(r, c);
+                    });
+                    cell.addEventListener('touchmove', (e) => {
+                        e.preventDefault();
+                        const touch = e.touches[0];
+                        const el = document.elementFromPoint(touch.clientX, touch.clientY);
+                        if (el && el.dataset.row) {
+                            updateSelection(parseInt(el.dataset.row), parseInt(el.dataset.col));
+                        }
+                    });
+                    cell.addEventListener('touchend', endSelection);
+
+                    container.appendChild(cell);
+                }
+            }
+            window.addEventListener('mouseup', () => { if(isSelecting) endSelection(); });
+        }
+
+        function renderWordList() {
+            const list = document.getElementById('word-list');
+            list.innerHTML = '';
+            WORDS.forEach(word => {
+                const li = document.createElement('li');
+                li.id = `word-${word}`;
+                li.className = 'word-item bg-gray-50 p-2 rounded border border-gray-200 text-sm font-medium';
+                li.innerText = WORD_LABELS[word];
+                list.appendChild(li);
+            });
+        }
+
+        function startSelection(r, c) {
+            isSelecting = true;
+            selectionStart = { r, c };
+            updateSelection(r, c);
+        }
+
+        function updateSelection(r, c) {
+            if (!isSelecting) return;
+            selectionEnd = { r, c };
+            
+            // Clear previous selection
+            document.querySelectorAll('.cell').forEach(el => el.classList.remove('selected'));
+            selectedCells = [];
+
+            // Simple line detection (Horizontal, Vertical, Diagonal)
+            const dr = selectionEnd.r - selectionStart.r;
+            const dc = selectionEnd.c - selectionStart.c;
+            
+            if (dr === 0 || dc === 0 || Math.abs(dr) === Math.abs(dc)) {
+                const steps = Math.max(Math.abs(dr), Math.abs(dc));
+                const stepR = dr === 0 ? 0 : dr / steps;
+                const stepC = dc === 0 ? 0 : dc / steps;
+
+                for (let i = 0; i <= steps; i++) {
+                    const curR = selectionStart.r + i * stepR;
+                    const curC = selectionStart.c + i * stepC;
+                    const cell = document.querySelector(`[data-row="${curR}"][data-col="${curC}"]`);
+                    if (cell) {
+                        cell.classList.add('selected');
+                        selectedCells.push({ r: curR, c: curC, char: cell.innerText });
+                    }
+                }
+            }
+        }
+
+        function endSelection() {
+            if (!isSelecting) return;
+            isSelecting = false;
+            
+            const selectedWord = selectedCells.map(c => c.char).join('');
+            const reversedWord = selectedWord.split('').reverse().join('');
+
+            if (WORDS.includes(selectedWord) && !foundWords.includes(selectedWord)) {
+                markFound(selectedWord, selectedCells);
+            } else if (WORDS.includes(reversedWord) && !foundWords.includes(reversedWord)) {
+                markFound(reversedWord, selectedCells);
+            }
+
+            document.querySelectorAll('.cell').forEach(el => el.classList.remove('selected'));
+        }
+
+        function markFound(word, cells) {
+            foundWords.push(word);
+            playSuccessSound();
+
+            cells.forEach(c => {
+                const cell = document.querySelector(`[data-row="${c.r}"][data-col="${c.c}"]`);
+                cell.classList.add('found');
+                cell.dataset.partOf = (cell.dataset.partOf || "") + " " + word;
+            });
+
+            const wordItem = document.getElementById(`word-${word}`);
+            wordItem.classList.add('found-text', 'bg-green-100', 'border-green-300');
+
+            if (foundWords.length === WORDS.length) {
+                endGame();
+            }
+        }
+
+        function endGame() {
+            document.getElementById('game-status').classList.remove('hidden');
+            
+            // Highlight all found words with flashing effect
+            setTimeout(() => {
+                const allFoundCells = document.querySelectorAll('.found');
+                allFoundCells.forEach(cell => {
+                    cell.classList.add('found-blink');
+                });
+            }, 500);
+        }
+
+        // Initialize on load
+        window.onload = initGame;
+    </script>
+</body>
+</html>
